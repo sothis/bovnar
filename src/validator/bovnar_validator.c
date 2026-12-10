@@ -759,6 +759,48 @@ static inline bool bvn_emit_both(bvnr_reader_t* r,
 	return true;
 }
 /*
+ * How far a from->to conversion can move a value's decimal exponent, for the
+ * max_conversion_length precheck. The worst case is BVN_INT_MAX_BITS, but
+ * using it for every conversion let a near-unity factor (m -> km) process a
+ * 9865-digit input before the render cap refused it. Measure the actual
+ * factor instead: convert 0 and 1, and bound |log10| of the two results.
+ * Returns 0 when the conversion cannot be performed at all, which also
+ * keeps an extreme exponent from reaching the parser.
+ */
+static uint32_t bvn_conversion_digit_allowance(value_unit_t from, value_unit_t to)
+{
+	if (bvn_unit_equal(from, to)) return 0;
+	bvn_int_t *zero = bvn_int_alloc();
+	bvn_int_t *one  = bvn_int_alloc();
+	bvn_int_t *n0   = bvn_int_alloc();
+	bvn_int_t *d0   = bvn_int_alloc();
+	bvn_int_t *n1   = bvn_int_alloc();
+	bvn_int_t *d1   = bvn_int_alloc();
+	uint32_t bound = 0;
+	bool exact = false;
+	if (!zero || !one || !n0 || !d0 || !n1 || !d1) goto done;
+	if (!bvn_int_from_uint64(zero, 0) || !bvn_int_from_uint64(one, 1))
+		goto done;
+	if (!bvn_unit_convert_rational(zero, one, from, to, n0, d0, &exact))
+		goto done;
+	if (!bvn_unit_convert_rational(one, one, from, to, n1, d1, &exact))
+		goto done;
+	{
+		int b0 = bvn_int_bitlen(n0) + bvn_int_bitlen(d0);
+		int b1 = bvn_int_bitlen(n1) + bvn_int_bitlen(d1);
+		int bits = b0 > b1 ? b0 : b1;
+		bound = (uint32_t)((double)bits * 0.30102999566398119521) + 2u;
+	}
+done:
+	bvn_int_free(zero);
+	bvn_int_free(one);
+	bvn_int_free(n0);
+	bvn_int_free(d0);
+	bvn_int_free(n1);
+	bvn_int_free(d1);
+	return bound;
+}
+/*
  * Read-time LOSSLESS unit/base conversion. Just before a numeric value is
  * delivered — ahead of BOTH callbacks, since this can abort the parse and the
  * two views of one value must agree — ask the caller's want_unit hook (if any)
@@ -882,14 +924,11 @@ static bool bvn_apply_want_unit(bvnr_reader_t* r, token_type_t tt, bvnr_data_t* 
 		uint32_t cap = v->max_conversion_length
 			     ? v->max_conversion_length
 			     : BVNR_DEFAULT_MAX_CONVERSION_LENGTH;
-		/* A conversion factor moves the decimal point too, and the factor is a
-		 * rational bounded by BVN_INT_MAX_BITS: |log10 factor| <= 32768·log10(2)
-		 * < 9865. Allow for that when the units differ, or a value the
-		 * conversion brings inside the cap is refused on its own exponent --
-		 * 1e-5000 Q~m¹⁰⁰ is 1e1000 in q~m¹⁰⁰, 1001 digits within a 1024 cap.
-		 * With the same unit (a pure base conversion) the factor is 1 and the
-		 * tight bound stands. */
-		uint64_t allowance = bvn_unit_equal(d->value_unit, want) ? 0u : 9865u;
+		/* A conversion factor moves the decimal point too. The allowance is
+		 * the actual factor's size, measured only when the literal's own
+		 * exponent is past the cap: a fixed worst-case allowance let a
+		 * near-unity factor (m -> km) process a 9865-digit input before the
+		 * render cap refused it (GHSA-pfrf-mfhm-36pj). */
 		const char* e = NULL;
 		for (const char* p = nb; *p; p++) {
 			char c = *p;
@@ -898,17 +937,26 @@ static bool bvn_apply_want_unit(bvnr_reader_t* r, token_type_t tt, bvnr_data_t* 
 		}
 		if (e) {
 			if (*e == '+' || *e == '-') e++;
-			uint64_t limit = (uint64_t)cap + allowance;
 			uint64_t mag = 0;
 			for (; *e >= '0' && *e <= '9'; e++) {
-				mag = mag * 10u + (uint64_t)(*e - '0');
-				if (mag > limit) break;
+				uint32_t digit = (uint32_t)(*e - '0');
+				if (mag > (UINT64_MAX - digit) / 10u) {
+					mag = UINT64_MAX;
+					break;
+				}
+				mag = mag * 10u + digit;
 			}
-			if (mag > limit) {
-				if (nb != small) free(nb);
-				if (leave_on_refusal) return true;
-				v->last_error = error_value_out_of_range;
-				return false;
+			if (mag > cap) {
+				uint64_t allowance = bvn_unit_equal(d->value_unit, want)
+					? 0u
+					: bvn_conversion_digit_allowance(
+						d->value_unit, want);
+				if (mag > (uint64_t)cap + allowance) {
+					if (nb != small) free(nb);
+					if (leave_on_refusal) return true;
+					v->last_error = error_value_out_of_range;
+					return false;
+				}
 			}
 		}
 	}
@@ -1881,8 +1929,11 @@ bool bvn_validate_type_value_compat(bvnr_reader_t* r,
  * noinline is the point of the split and not a hint: without it the compiler is
  * free to fold the frame straight back into the caller.
  */
+/* pi-lens-ignore: no-reserved-identifiers -- compiler predefined macros
+ * are required for a portable noinline attribute. */
 #if defined(__GNUC__) || defined(__clang__)
 __attribute__((noinline))
+/* pi-lens-ignore: no-reserved-identifiers -- MSVC's predefined macro. */
 #elif defined(_MSC_VER)
 __declspec(noinline)
 #endif

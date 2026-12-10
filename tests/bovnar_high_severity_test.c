@@ -29,10 +29,12 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
+#include <time.h>
 #include "bovnar.h"
 #include "bvn_double_impl.h"
 #include "bovnar_si_units.h"
 #include "bvn_float.h"
+#include "bvn_int.h"
 
 static int g_tests    = 0;
 static int g_failures = 0;
@@ -829,6 +831,57 @@ static void test_reader_review_2026_11_whole(void)
 	ASSERT_EQ_INT(t.verified_types, 0,
 		      "...before any verified annotation is delivered");
 }
+/*
+ * GHSA-4j76-9w83-hf89: the wide range check rebuilt 2^w-1 as decimal with w
+ * schoolbook doublings for EVERY value, so an array of max-width integers
+ * cost ~18 s for 197 KB. The bound is loose on purpose: it separates the
+ * linear check from the quadratic one, not one machine from another.
+ */
+static void test_wide_range_check_is_linear(void)
+{
+	printf("  test_wide_range_check_is_linear...\n");
+	bvn_int_t *max = bvn_int_alloc();
+	ASSERT_TRUE(max != NULL, "bignum alloc");
+	if (!max) return;
+	bool bits_ok = true;
+	for (int i = 0; i < 32768; i++)
+		bits_ok = bvn_int_setbit(max, i) && bits_ok;
+	ASSERT_TRUE(bits_ok, "build 2^32768-1");
+	size_t dcap = bvn_int_str_bufsize(32768, 10);
+	char *digits = malloc(dcap);
+	ASSERT_TRUE(digits != NULL, "digits alloc");
+	if (!digits) { bvn_int_free(max); return; }
+	ASSERT_TRUE(bvn_int_to_str(max, digits, dcap, 10) > 0, "max to decimal");
+	bvn_int_free(max);
+
+	enum { N = 20 };
+	size_t cap = (size_t)N * (strlen(digits) + 1u) + 64u;
+	char *doc = malloc(cap);
+	ASSERT_TRUE(doc != NULL, "doc alloc");
+	if (!doc) { free(digits); return; }
+	size_t n = 0;
+	n = appendf(doc, cap, n, "#!bovnar 1.1\n.a = <uint:32768> [");
+	for (int i = 0; i < N; i++)
+		n = appendf(doc, cap, n, "%s%s", i ? "," : "", digits);
+	n = appendf(doc, cap, n, "];\n");
+	free(digits);
+
+	bvnr_reader_t *r = bvnr_reader_create();
+	ASSERT_TRUE(r != NULL, "reader");
+	if (!r) { free(doc); return; }
+	bvnr_read_flags_t f = {0};
+	ASSERT_TRUE(bvnr_open_read_mem(r, doc, (uint32_t)n, NULL, 0, &f), "open");
+	clock_t t0 = clock();
+	bool ok = bvnr_read(r);
+	double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+	ASSERT_TRUE(ok, "20 max-width values parse");
+	if (secs >= 5.0)
+		fprintf(stderr, "  20 x uint:32768 max took %.1f s\n", secs);
+	ASSERT_TRUE(secs < 5.0, "range check is linear, not quadratic");
+	bvnr_reader_destroy(r);
+	free(doc);
+}
+
 /*
  * Three recovery defects found in the 2026-11-03 review of doc/03 §12-18.
  */
@@ -4073,6 +4126,7 @@ int main(void)
 	test_recovery_count();
 	test_error_getters_after_recovery();
 	test_recovery_review_2026_11();
+	test_wide_range_check_is_linear();
 	test_type_param_depth_bound();
 	test_profile_param_trailing_blanks();
 	test_recovery_at_end_of_input();

@@ -53,10 +53,9 @@
  *     validate numeric literals; and check that an integer literal fits a given
  *     bit width. The width check is the interesting part — bovnar supports
  *     integers up to BVN_MAX_INT_WIDTH bits, far past uint64, so for wide types
- *     the bound 2^w-1 cannot be held in a register. It is instead materialised
- *     as a decimal *string* (bvn_pow2m1_dec) and compared digit-string against
- *     the (base-converted) literal (bvn_cmp_dec). Cheap length-based prefilters
- *     avoid that expensive path for the common in-range/out-of-range cases.
+ *     the literal is parsed into a bvn_int and its bit length compared against
+ *     the bound (2^w-1 has exactly w bits). That is linear in the input and the
+ *     width; materialising the bound as decimal digits was quadratic per value.
  *
  *  2. Unit parsing/formatting: turn a textual unit like "kg.m/s^2" into a
  *     structured value_unit_t and back, including SI/IEC prefixes, exponents,
@@ -74,7 +73,6 @@
  * digit (case-insensitive hex etc.), while for base>36 they are distinct
  * digits — hence the branch on `base > 36u`.
  */
-#define BVN_DEC_SCRATCH_SIZE 10000u
 uint32_t bvn_char_to_digit(uint32_t c, uint32_t base)
 {
 	if (base == 64u) {
@@ -193,145 +191,23 @@ bool bvn_validate_number_in_base(const char* s, uint32_t base)
 	}
 	return has_mant_digit && (!has_exp || has_exp_digit);
 }
-/*
- * Compute 2^n - 1 as a decimal string — i.e. the largest unsigned value
- * representable in n bits. Used as the upper bound when range-checking integers
- * wider than 64 bits, where the bound itself can't fit in any machine integer.
- * Implemented as schoolbook doubling: maintain the number as an array of
- * little-endian decimal digits, double it n times, then subtract one. O(n^2)
- * in digit count, which is fine because n is a type width (thousands of bits at
- * most) and the result is cached/compared as a string.
- */
-static int bvn_pow2m1_dec(uint32_t n, char* buf, size_t cap)
-{
-	if (!buf || cap < 2u) return -1;
-	if (n == 0) {
-		buf[0] = '0'; buf[1] = '\0';
-		return 1;
-	}
-	uint8_t *dig = malloc(BVN_DEC_SCRATCH_SIZE);
-	if (!dig) return -1;
-	uint32_t nd = 1;
-	dig[0] = 1;
-	for (uint32_t i = 0; i < n; i++) {
-		uint16_t carry = 0;
-		for (uint32_t j = 0; j < nd; j++) {
-			uint16_t v = (uint16_t)((uint16_t)dig[j] * 2u + carry);
-			dig[j] = (uint8_t)(v % 10);
-			carry  = v / 10;
-		}
-		while (carry) {
-			if (nd >= BVN_DEC_SCRATCH_SIZE) { free(dig); return -1; }
-			dig[nd++] = (uint8_t)(carry % 10);
-			carry /= 10;
-		}
-	}
-	int borrow = 1;
-	for (uint32_t j = 0; j < nd && borrow; j++) {
-		int v = (int)dig[j] - borrow;
-		if (v < 0) { dig[j] = (uint8_t)(v + 10); borrow = 1; }
-		else       { dig[j] = (uint8_t)v;         borrow = 0; }
-	}
-	while (nd > 1 && dig[nd - 1] == 0) nd--;
-	uint32_t len = nd;
-	if (len + 1u > cap) { free(dig); return -1; }   /* too long to fit: caller rejects */
-	for (uint32_t j = 0; j < len; j++)
-		buf[j] = (char)('0' + dig[nd - 1 - j]);
-	buf[len] = '\0';
-	free(dig);
-	return (int)len;
-}
-/*
- * Compare two non-negative decimal strings numerically. Leading zeros are
- * skipped first so the comparison reduces to "longer string wins, else
- * lexicographic" — valid only because both are pure decimal with no sign.
- */
-static int bvn_cmp_dec(const char* a, const char* b)
-{
-	while (*a == '0' && a[1]) a++;
-	while (*b == '0' && b[1]) b++;
-	size_t la = strlen(a), lb = strlen(b);
-	if (la < lb) return -1;
-	if (la > lb) return  1;
-	return strcmp(a, b);
-}
-/*
- * Convert an arbitrary-base digit string to a decimal string (Horner's method:
- * dec = dec*base + digit, with dec kept as little-endian decimal digits). Lets
- * the wide-integer range check normalise any base to decimal once and then do
- * all comparisons in base 10 against bvn_pow2m1_dec's output.
- */
-static bool bvn_digits_to_dec(const char* src, uint32_t base,
-	char* buf, size_t cap)
-{
-	uint8_t *dec = malloc(BVN_DEC_SCRATCH_SIZE);
-	if (!dec) return false;
-	uint32_t nd = 1;
-	dec[0] = 0;
-	for (; *src; src++) {
-		uint32_t d = bvn_char_to_digit((uint8_t)*src, base);
-		if (d >= base) { free(dec); return false; }
-		uint32_t carry = d;
-		for (uint32_t i = 0; i < nd; i++) {
-			uint32_t v = (uint32_t)dec[i] * base + carry;
-			dec[i] = (uint8_t)(v % 10u);
-			carry  = v / 10u;
-		}
-		while (carry) {
-			if (nd >= BVN_DEC_SCRATCH_SIZE) { free(dec); return false; }
-			dec[nd++] = (uint8_t)(carry % 10u);
-			carry /= 10u;
-		}
-	}
-	if (nd + 1u > cap) { free(dec); return false; }
-	for (uint32_t i = 0; i < nd; i++)
-		buf[i] = (char)('0' + dec[nd - 1u - i]);
-	buf[nd] = '\0';
-	free(dec);
-	return true;
-}
-/*
- * Approximate decimal digit count of a w-bit value: w * log10(2), rounded up.
- * Used only to size the cheap length-based prefilter, so a small over-estimate
- * is harmless.
- */
-static uint32_t bvn_dec_digits_2pow(uint32_t w)
-{
-	if (w == 0u) return 1u;
-	return (uint32_t)((double)w * 0.30102999566398119521) + 1u;
-}
-/*
- * Fast accept/reject by digit count before the costly exact comparison:
- * clearly-shorter numbers are in range (1), clearly-longer are out (0), and the
- * ambiguous boundary length returns -1 to mean "must compare exactly".
- */
-static int bvn_dec_digit_prefilter(const char* d, uint32_t max_digits)
-{
-	while (d[0] == '0' && d[1]) d++;
-	size_t n = strlen(d);
-	if (n + 1u < (size_t)max_digits)     return 1;
-	if (n > (size_t)max_digits + 1u)     return 0;
-	return -1;
-}
-/*
- * The base-10 paths below hand the text to strtoull/strtoll and the decimal
- * comparators, which skip leading whitespace and read "" as 0: `""` and `" 5"`
- * passed as in range. A literal is one or more digits, so check that first.
- */
-static bool bvn_all_dec_digits(const char* p)
-{
-	if (!*p) return false;
-	for (; *p; p++)
-		if (*p < '0' || *p > '9') return false;
-	return true;
-}
+
 /*
  * Does the unsigned literal `s` (in `base`) fit in `w` bits?
  *
  * Two regimes: for w<=64 it parses to a uint64 (strtoull for base 10, manual
  * Horner with overflow guard otherwise) and compares against 2^w-1. For wider
- * types it normalises to decimal, tries the length prefilter, and only on an
- * ambiguous length materialises the exact bound 2^w-1 for a string compare.
+ * types the literal is parsed into a bvn_int and its BIT LENGTH is compared
+ * against w, since 2^w-1 has exactly w bits. That is linear in the input and
+ * the width; materialising 2^w-1 as decimal digits was quadratic in w for
+ * every value (GHSA-4j76-9w83-hf89).
+ *
+ * A value whose magnitude outgrows BVN_INT_MAX_BITS cannot be parsed and so
+ * cannot be certified; it is refused. Only w > BVN_MAX_INT_WIDTH could ever
+ * hold one, which no library path produces (the type-spec validator caps a
+ * width at BVN_MAX_INT_WIDTH), and refusing is the safe side for a range
+ * check.
+ *
  * w==0 means "width unspecified" and always passes; nan/inf pass through.
  * Empty text, and in base 10 anything but digits after an optional sign, is
  * out (the digit check of other bases happens in the loops).
@@ -381,51 +257,21 @@ bool bvn_validate_uint_range(const char* s, uint32_t w, uint32_t base)
 		return v <= maxv;
 	}
 	/* The <=64-bit path checked the digits as it accumulated; the wide path
-	 * needs the check on its own. */
-	if (base == 10 && !bvn_all_dec_digits(p)) return false;
-	uint32_t max_digits = bvn_dec_digits_2pow(w);
-	if (base == 10) {
-		int pf = bvn_dec_digit_prefilter(p, max_digits);
-		if (pf >= 0) return pf != 0;
-		char *maxs = malloc(BVN_DEC_SCRATCH_SIZE);
-		if (!maxs) return false;
-		int r = bvn_pow2m1_dec(w, maxs, BVN_DEC_SCRATCH_SIZE);
-		bool ok = (r >= 0) && (bvn_cmp_dec(p, maxs) <= 0);
-		free(maxs);
-		return ok;
-	}
-	{
-		char *dec = malloc(BVN_DEC_SCRATCH_SIZE);
-		if (!dec) return false;
-		if (!bvn_digits_to_dec(p, base, dec, BVN_DEC_SCRATCH_SIZE)) {
-			free(dec);
-			return false;
-		}
-		int pf = bvn_dec_digit_prefilter(dec, max_digits);
-		if (pf >= 0) { free(dec); return pf != 0; }
-		char *maxs = malloc(BVN_DEC_SCRATCH_SIZE);
-		if (!maxs) { free(dec); return false; }
-		int r = bvn_pow2m1_dec(w, maxs, BVN_DEC_SCRATCH_SIZE);
-		bool ok = (r >= 0) && (bvn_cmp_dec(dec, maxs) <= 0);
-		free(dec);
-		free(maxs);
-		return ok;
-	}
-}
-static bool bvn_dec_increment(char *s)
-{
-	int len = (int)strlen(s);
-	int carry = 1;
-	for (int i = len - 1; i >= 0 && carry; i--) {
-		int d = (s[i] - '0') + carry;
-		s[i] = (char)('0' + (d % 10));
-		carry = d / 10;
-	}
-	if (carry) {
-		memmove(s + 1, s, (size_t)len + 1);
-		s[0] = '1';
-	}
-	return true;
+	 * parses once and compares the bit length against the bound 2^w - 1.
+	 * Parsing is linear in the input and the width, where materialising
+	 * 2^w - 1 as decimal digits was quadratic in w for every value
+	 * (GHSA-4j76-9w83-hf89). */
+	/* bvn_int_from_str takes a leading sign; a range literal has already had
+	 * exactly one, so check the digits before it (whitespace and a second sign
+	 * are not digits). */
+	for (const char *q = p; *q; q++)
+		if (bvn_char_to_digit((uint8_t)*q, base) >= base) return false;
+	bvn_int_t *v = bvn_int_alloc();
+	if (!v) return false;
+	bool ok = bvn_int_from_str(v, p, base) &&
+		  (uint32_t)bvn_int_bitlen(v) <= w;
+	bvn_int_free(v);
+	return ok;
 }
 bool bvn_validate_sint_range(const char* s, uint32_t w, uint32_t base)
 {
@@ -436,10 +282,15 @@ bool bvn_validate_sint_range(const char* s, uint32_t w, uint32_t base)
 		if (bvn_is_special_number_string(s)) return true;
 	}
 	bool neg = (s[0] == '-');
-	const char* abs = s;
-	if (neg || s[0] == '+') abs++;
-	if (!*abs) return false;
-	if (base == 10 && !bvn_all_dec_digits(abs)) return false;
+	const char* mag_s = s;
+	if (neg || s[0] == '+') mag_s++;
+	if (!*mag_s) return false;
+	/* strtoll skips leading whitespace and takes a sign, so the base-10 path
+	 * needs the digit check the other bases get from their accumulation loop. */
+	if (base == 10) {
+		for (const char *q = mag_s; *q; q++)
+			if (*q < '0' || *q > '9') return false;
+	}
 	if (w <= 64) {
 		if (base == 10) {
 			char* end;
@@ -455,7 +306,7 @@ bool bvn_validate_sint_range(const char* s, uint32_t w, uint32_t base)
 			return v >= lo && v <= hi;
 		}
 		uint64_t v = 0;
-		for (const char* p = abs; *p; p++) {
+		for (const char* p = mag_s; *p; p++) {
 			uint32_t d = bvn_char_to_digit((uint8_t)*p, base);
 			if (d >= base) return false;
 			if (v > (UINT64_MAX - d) / base) return false;
@@ -466,61 +317,31 @@ bool bvn_validate_sint_range(const char* s, uint32_t w, uint32_t base)
 			: ((w >= 64) ? (uint64_t)INT64_MAX : (1ULL << (w - 1)) - 1ULL);
 		return v <= mag;
 	}
-	uint32_t max_digits = bvn_dec_digits_2pow(w - 1);
-	if (base == 10) {
-		int pf = bvn_dec_digit_prefilter(abs, max_digits);
-		if (pf >= 0) return pf != 0;
-		char *maxs = malloc(BVN_DEC_SCRATCH_SIZE);
-		if (!maxs) return false;
-		int r = bvn_pow2m1_dec(w - 1, maxs, BVN_DEC_SCRATCH_SIZE);
-		if (r < 0) { free(maxs); return false; }
+	/* Wide: the positive bound is 2^(w-1)-1 (w-1 bits) and the negative
+	 * magnitude may reach 2^(w-1) exactly. Compare bit lengths, with one
+	 * exact comparison for that single negative boundary value. As above,
+	 * validate the digits before bvn_int_from_str takes a sign. */
+	for (const char *q = mag_s; *q; q++)
+		if (bvn_char_to_digit((uint8_t)*q, base) >= base) return false;
+	bvn_int_t *v = bvn_int_alloc();
+	if (!v) return false;
+	bool ok = false;
+	if (bvn_int_from_str(v, mag_s, base)) {
+		int bl = bvn_int_bitlen(v);
 		if (!neg) {
-			bool ok = bvn_cmp_dec(abs, maxs) <= 0;
-			free(maxs);
-			return ok;
+			ok = (uint32_t)bl <= w - 1u;
+		} else if ((uint32_t)bl < w) {
+			ok = true;
+		} else if ((uint32_t)bl == w) {
+			bvn_int_t *bound = bvn_int_alloc();
+			if (bound && bvn_int_from_uint64(bound, 1u) &&
+			    bvn_int_shl(bound, (int)(w - 1u)))
+				ok = bvn_int_cmp(v, bound) == 0;
+			bvn_int_free(bound);
 		}
-		char *tmp = malloc(BVN_DEC_SCRATCH_SIZE + 1u);
-		if (!tmp) { free(maxs); return false; }
-		strncpy(tmp, maxs, BVN_DEC_SCRATCH_SIZE - 1u);
-		tmp[BVN_DEC_SCRATCH_SIZE - 1u] = '\0';
-		bvn_dec_increment(tmp);
-		bool ok = bvn_cmp_dec(abs, tmp) <= 0;
-		free(maxs);
-		free(tmp);
-		return ok;
 	}
-	{
-		char *dec  = malloc(BVN_DEC_SCRATCH_SIZE);
-		char *maxs = malloc(BVN_DEC_SCRATCH_SIZE);
-		if (!dec || !maxs) { free(dec); free(maxs); return false; }
-		bool ok = false;
-		if (!bvn_digits_to_dec(abs, base, dec, BVN_DEC_SCRATCH_SIZE))
-			goto sint_bigint_done;
-		{
-			int pf = bvn_dec_digit_prefilter(dec, max_digits);
-			if (pf >= 0) { ok = (pf != 0); goto sint_bigint_done; }
-		}
-		int r = bvn_pow2m1_dec(w - 1, maxs, BVN_DEC_SCRATCH_SIZE);
-		if (r < 0)
-			goto sint_bigint_done;
-		if (!neg) {
-			ok = bvn_cmp_dec(dec, maxs) <= 0;
-			goto sint_bigint_done;
-		}
-		{
-			char *tmp = malloc(BVN_DEC_SCRATCH_SIZE + 1u);
-			if (!tmp) goto sint_bigint_done;
-			strncpy(tmp, maxs, BVN_DEC_SCRATCH_SIZE - 1u);
-			tmp[BVN_DEC_SCRATCH_SIZE - 1u] = '\0';
-			bvn_dec_increment(tmp);
-			ok = bvn_cmp_dec(dec, tmp) <= 0;
-			free(tmp);
-		}
-sint_bigint_done:
-		free(dec);
-		free(maxs);
-		return ok;
-	}
+	bvn_int_free(v);
+	return ok;
 }
 /*
  * Map an error code to a short stable identifier string for diagnostics/logs.

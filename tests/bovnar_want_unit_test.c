@@ -25,7 +25,9 @@
 #include <stdio.h>
 #include <stdbool.h>
 #include <stdint.h>
+#include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include "bovnar.h"
 #include "bovnar_si_units.h"   /* bvn_units_convertible */
 
@@ -79,6 +81,7 @@ typedef struct {
 	bool         identity;   /* target the value's OWN unit (pure base conv) */
 	uint32_t     max_conv_len;   /* 0 = the library default */
 	bool         allow_nonterminating;   /* deliver rational-only results */
+	bool         continue_on_error;      /* recover and carry on */
 	bool         saw_value;
 	bool         converted;
 	bool         had_text;   /* conv.text non-NULL (false = rational only) */
@@ -158,6 +161,7 @@ static void run_want(const char *payload, want_ctx_t *ctx,
 	flags.want_unit     = want_unit_cb;
 	flags.want_unit_allow_nonterminating = ctx->allow_nonterminating;
 	flags.max_conversion_length          = ctx->max_conv_len;
+	flags.continue_on_error              = ctx->continue_on_error;
 
 	bvnr_reader_t *reader = bvnr_reader_create();
 	ASSERT_TRUE(reader != NULL, "want: reader_create");
@@ -588,6 +592,36 @@ static void test_want_unit_identity_is_always_exact(void)
 	}
 }
 
+/*
+ * GHSA-pfrf-mfhm-36pj: with a different target unit the exponent precheck
+ * allowed the worst-case factor (9865 digits) even for a near-unity one, so
+ * m -> km parsed and converted a 9800-digit value per 9-byte literal before
+ * the render cap refused it. The allowance is the actual factor's size now.
+ */
+static void test_want_unit_conversion_work_is_bounded(void)
+{
+	enum { N = 100 };
+	size_t cap = (size_t)N * 12u + 64u;
+	char *doc = malloc(cap);
+	ASSERT_TRUE(doc != NULL, "alloc");
+	if (!doc) return;
+	strcpy(doc, ".a = <float:64,m> [");
+	for (int i = 0; i < N; i++)
+		strcat(doc, i ? ",1e-9800" : "1e-9800");
+	strcat(doc, "];");
+	want_ctx_t ctx = {0};
+	ctx.want      = BVN_UNIT_SI(bu_meter, si_kilo);
+	ctx.request   = true;
+	ctx.continue_on_error = true;
+	clock_t t0 = clock();
+	run_want(doc, &ctx, true, error_none);
+	double secs = (double)(clock() - t0) / CLOCKS_PER_SEC;
+	if (secs >= 5.0)
+		fprintf(stderr, "  100 x m->km 1e-9800 took %.1f s\n", secs);
+	ASSERT_TRUE(secs < 5.0, "conversion work is bounded by max_conversion_length");
+	free(doc);
+}
+
 static void test_want_unit_underflow_is_not_zero(void)
 {
 	/* A literal whose exact rational will not fit the big-int budget is NOT
@@ -706,6 +740,7 @@ int main(void)
 	test_want_unit_corrected_factors();
 	test_want_unit_identity_is_always_exact();
 	test_want_unit_underflow_is_not_zero();
+	test_want_unit_conversion_work_is_bounded();
 	test_want_unit_unverified_sees_the_conversion();
 
 	if (failures == 0) {

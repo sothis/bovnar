@@ -211,12 +211,35 @@ bool bvn_int_from_str(bvn_int_t *n, const char *s, uint32_t base)
 		else if (*s == '+') {                   ++s; }
 	}
 	if (!*s) return false;
+	/*
+	 * k digits per multiply-add, k being the most that fit in a 32-bit word.
+	 * One big-integer step per k digits instead of per digit: a 32768-bit
+	 * value takes about a thousand steps rather than 33000, which is the
+	 * difference between a linear parse and the quadratic decimal-bound
+	 * construction the range check used to do (GHSA-4j76-9w83-hf89).
+	 */
+	uint32_t k = 0, cb = 1;
+	while (cb <= UINT32_MAX / base) { cb *= base; k++; }
+	size_t len = strlen(s);
+	size_t first = len % k;
+	if (!first) first = k;
+	uint32_t val = 0;
+	for (size_t i = 0; i < first; i++) {
+		uint32_t d = bigint_char_to_digit((uint8_t)s[i], base);
+		if (d >= base) return false;
+		val = val * base + d;
+	}
 	n->nused    = 0;
 	n->negative = false;
-	for (; *s; ++s) {
-		uint32_t d = bigint_char_to_digit((uint8_t)*s, base);
-		if (d >= base) return false;
-		if (!bigint_mul_add_word(n, base, d)) return false;
+	if (!bigint_mul_add_word(n, 1u, val)) return false;
+	for (size_t i = first; i < len; i += k) {
+		uint32_t chunk = 0;
+		for (size_t j = 0; j < k; j++) {
+			uint32_t d = bigint_char_to_digit((uint8_t)s[i + j], base);
+			if (d >= base) return false;
+			chunk = chunk * base + d;
+		}
+		if (!bigint_mul_add_word(n, cb, chunk)) return false;
 	}
 	n->negative = negative && (n->nused != 0);
 	return true;

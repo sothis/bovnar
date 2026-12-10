@@ -104,6 +104,20 @@ mod writer_lifecycle {
     }
 
     #[test]
+    fn test_to_mem_huge_cap_is_argument_error() {
+        // `vec![0; cap]` used to abort on capacity overflow or OOM.
+        assert!(matches!(
+            Writer::to_mem(usize::MAX, false),
+            Err(Error::Argument { .. })
+        ));
+        #[cfg(target_pointer_width = "64")]
+        assert!(matches!(
+            Writer::to_mem(isize::MAX as usize, false),
+            Err(Error::Argument { .. })
+        ));
+    }
+
+    #[test]
     fn test_context_manager_calls_finish() {
         let out = written(|w| w.write_uint("x", 1, 64, Base::DECIMAL).unwrap());
         assert!(has(&out, b"x"));

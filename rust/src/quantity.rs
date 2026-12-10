@@ -610,7 +610,7 @@ impl ExactNumber {
             ExactNumber::Fraction(fr) => {
                 // The literal keeps every digit of the scaled value, as the
                 // doc comment promises.
-                let Some((scaled, k)) = Decimal::terminating(fr) else {
+                let Some((scaled, k)) = Decimal::terminating(fr)? else {
                     return Err(Error::argument(format!(
                         "{fr} is not a terminating decimal; round it to a Decimal first"
                     )));

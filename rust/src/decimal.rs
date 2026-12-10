@@ -26,6 +26,7 @@ use num_integer::Integer;
 use num_rational::BigRational;
 use num_traits::{One, Pow, Zero};
 
+use crate::bvnfloat::FRACTION_EXPONENT_CAP;
 use crate::error::{Error, Result};
 
 #[derive(Clone, Debug)]
@@ -136,24 +137,35 @@ impl Decimal {
     /// The exact decimal of a rational whose reduced denominator has no
     /// prime factors but 2 and 5, as `(numerator * 10^k / denominator, k)`
     /// with the smallest such `k`; `None` for a non-terminating one.
-    pub(crate) fn terminating(r: &BigRational) -> Option<(BigInt, u32)> {
+    ///
+    /// A hand-built `Value::Fraction` can carry any denominator, so the
+    /// factor count is bounded by [`FRACTION_EXPONENT_CAP`] before the
+    /// `10^k` below is built; past it the exact expansion is refused, as
+    /// [`crate::Quantity::fraction`] refuses a literal.
+    pub(crate) fn terminating(r: &BigRational) -> Result<Option<(BigInt, u32)>> {
         let den = r.denom();
         let (mut d, mut a, mut b) = (den.clone(), 0u32, 0u32);
         let (two, five) = (BigInt::from(2), BigInt::from(5));
         while d.is_even() && !d.is_zero() {
             d /= &two;
             a += 1;
+            if a > FRACTION_EXPONENT_CAP as u32 {
+                return Err(too_many_factors());
+            }
         }
         while (&d % &five).is_zero() && !d.is_zero() {
             d /= &five;
             b += 1;
+            if b > FRACTION_EXPONENT_CAP as u32 {
+                return Err(too_many_factors());
+            }
         }
         if !d.is_one() {
-            return None;
+            return Ok(None);
         }
         let k = a.max(b);
         let scale = BigInt::from(pow10(u64::from(k))) / den;
-        Some((r.numer() * scale, k))
+        Ok(Some((r.numer() * scale, k)))
     }
 
     /// `int * 10^exponent` as a decimal with that exponent.
@@ -192,6 +204,15 @@ impl Decimal {
         }
         (c, e)
     }
+}
+
+/// The refusal for a fraction whose terminating expansion is too long. The
+/// fraction itself is not formatted: a hand-built denominator can be huge.
+fn too_many_factors() -> Error {
+    Error::argument(format!(
+        "a fraction's terminating decimal expansion is past \
+         {FRACTION_EXPONENT_CAP} digits; round it to a Decimal first"
+    ))
 }
 
 /// `10^n`.

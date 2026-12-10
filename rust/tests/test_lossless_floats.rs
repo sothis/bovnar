@@ -439,7 +439,16 @@ fn test_dumps_terminating_fraction() {
 
 #[test]
 fn test_dumps_nonterminating_fraction_rejected() {
-    assert_argument_error(dumps("x", Value::Fraction(frac(1, 3))), "terminating");
+assert_argument_error(dumps("x", Value::Fraction(frac(1, 3))), "terminating");
+}
+
+#[test]
+fn test_dumps_huge_terminating_fraction_refused() {
+// A hand-built denominator of 2^100001 used to spin the factor loop and
+// build a 100001-digit power of ten; it is refused at the cap instead.
+let den = BigInt::from(2u8).pow(100_001);
+let r = BigRational::new(BigInt::from(1u8), den);
+assert_argument_error(dumps("x", Value::Fraction(r)), "expansion");
 }
 
 #[test]

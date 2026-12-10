@@ -1340,20 +1340,24 @@ jobs:
             rust_wasm, rust_package, rust_prebuilt, source, build_wheels,
             build_sdist, publish, publish_crate, release]
     # A real failure is handed over too; the retry workflow tells it apart and
-    # leaves the run alone. A cancelled job is the shortage's own signature, and
-    # a cancellation also makes `cancelled()` true, so `if` must not test
-    # `!cancelled()` -- that would skip this very job in the case it exists for.
-    # A run superseded by a newer push is left to the retry workflow, which
-    # keeps a branch that has moved on (re-running it would only cancel the
-    # newer run). A re-run brings this job back too -- it depends on the failed
-    # job -- so every attempt asks for its own judgement. GitHub re-runs a run
-    # at most 50 times; the chain stops after attempt 50, one short of that,
-    # leaving a person a re-run when the automation gives up.
+    # leaves the run alone. The `if` must not read needs.*.result: a matrix leg
+    # GitHub never acquired is reported cancelled, but the matrix job's
+    # aggregate result can still read success (a known GitHub quirk), so the
+    # shortage looked like a green run and this job skipped -- the very case it
+    # exists for. Instead every push run, and the crate recovery dispatch, hands
+    # over; runner-shortage.sh lists the jobs leg by leg and re-runs only when a
+    # missing runner is the sole cause, so a green run costs one ten-second
+    # dispatch and nothing else. A run superseded by a newer push is kept there
+    # (re-running it would only cancel the newer run). A re-run brings this job
+    # back too -- it depends on the failed job -- so every attempt asks for its
+    # own judgement. GitHub re-runs a run at most 50 times; the chain stops
+    # after attempt 50, one short of that, leaving a person a re-run when the
+    # automation gives up.
     if: >-
       always() &&
-      github.event_name == 'push' &&
       github.run_attempt < 50 &&
-      (failure() || contains(needs.*.result, 'cancelled'))
+      (github.event_name == 'push' ||
+       (github.event_name == 'workflow_dispatch' && inputs.crate_tag))
     runs-on: ubuntu-latest
     permissions:
       actions: write   # dispatch the retry workflow

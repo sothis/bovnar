@@ -1554,18 +1554,20 @@ jobs:
     # skipped: a shortage the first re-run cured left a second, skipped
     # "Runner shortage retry" entry behind.
     needs: [msvc, mingw, tests, linux, macos, freebsd, rust_version, rust,
-            rust_wasm, rust_package, source, build_wheels, build_sdist, publish,
-            publish_crate, release]
+            rust_wasm, rust_package, rust_prebuilt, rust_prebuilt_freebsd,
+            source, build_wheels, build_sdist, publish, publish_crate, release]
     # A real failure is handed over too; the retry workflow tells it apart and
-    # leaves the run alone. A cancelled job is the shortage's own signature;
-    # `!cancelled()` keeps out a run superseded by a newer push (re-running it
-    # would only cancel the newer run). A re-run brings this job back too -- it
-    # depends on the failed job -- so every attempt asks for its own judgement.
-    # GitHub re-runs a run at most 50 times; the chain stops after attempt 50,
-    # one short of that, leaving a person a re-run when the automation gives up.
+    # leaves the run alone. A cancelled job is the shortage's own signature, and
+    # a cancellation also makes `cancelled()` true, so `if` must not test
+    # `!cancelled()` -- that would skip this very job in the case it exists for.
+    # A run superseded by a newer push is left to the retry workflow, which
+    # keeps a branch that has moved on (re-running it would only cancel the
+    # newer run). A re-run brings this job back too -- it depends on the failed
+    # job -- so every attempt asks for its own judgement. GitHub re-runs a run
+    # at most 50 times; the chain stops after attempt 50, one short of that,
+    # leaving a person a re-run when the automation gives up.
     if: >-
       always() &&
-      !cancelled() &&
       github.event_name == 'push' &&
       github.run_attempt < 50 &&
       (failure() || contains(needs.*.result, 'cancelled'))

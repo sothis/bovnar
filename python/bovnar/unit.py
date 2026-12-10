@@ -86,7 +86,9 @@ class Unit:
         elif isinstance(vu, Unit):
             vu = vu.raw
         elif not isinstance(vu, ValueUnit):
-            raise BovnarArgumentError(
+            # A wrong TYPE is a TypeError, like the rest of the package;
+            # BovnarArgumentError is for a value it cannot use.
+            raise TypeError(
                 "Unit() takes a ValueUnit, a Unit, or None; got %s. To build one "
                 "from text use Unit.parse('m/s')." % type(vu).__name__)
         self._vu = vu

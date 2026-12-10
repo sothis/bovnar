@@ -373,14 +373,14 @@ def dom_parse(data: bytes | bytearray | str | memoryview,
               policy: 'UnitPolicy | None' = None) -> DomDoc:
     """Parse BVNR bytes into a DOM tree (random-access, type-preserving).
 
+    The argument rules are :meth:`DomDoc.parse`'s: ``str`` is encoded UTF-8,
+    and a wrong type raises TypeError.
+
     With a :class:`UnitPolicy`, the same rules the streaming reader applies:
     a validation failure raises, and a value the policy converted is STORED
     converted — digits, unit and base.
     """
-    if isinstance(data, str):
-        data = data.encode('utf-8')
-    return DomDoc.parse(bytes(data) if isinstance(data, memoryview) else data,
-                        policy)
+    return DomDoc.parse(data, policy)
 
 
 def unit_factor(unit_str: str) -> float:

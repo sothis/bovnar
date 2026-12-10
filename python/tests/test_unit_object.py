@@ -95,8 +95,14 @@ class TestUnitObject:
         assert bovnar.unit_to_str(q.unit.raw) == "m/s"
 
     def test_constructor_rejects_nonsense(self):
-        with pytest.raises(BovnarArgumentError):
+        # A wrong TYPE is a TypeError, not a BovnarArgumentError.
+        with pytest.raises(TypeError):
             Unit(42)  # pyright: ignore[reportArgumentType]
+        u = Unit.parse("m")
+        with pytest.raises(TypeError):
+            u.compatible_with(42)  # pyright: ignore[reportArgumentType]
+        with pytest.raises(TypeError):
+            u.convert_factor(42)  # pyright: ignore[reportArgumentType]
 
 
 class TestAccessorsAreProperties:

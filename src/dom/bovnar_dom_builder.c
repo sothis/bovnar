@@ -241,11 +241,19 @@ static bool builder_attach(bvn_builder_t *b, bvn_dom_node_t *val)
 	return bvn_dom_array_append_nocheck(top->node, val);
 }
 static bool builder_oct_append(bvn_builder_t *b, const uint8_t *data,
-							   uint32_t len)
+					   uint32_t len)
 {
-	if (len > UINT32_MAX - b->oct_len) return false;
+	/* Every refusal here is the DOM's own doing, not the reader's: without
+	 * last_error the caller sees only error_scanner_callback_failed. */
+	if (len > UINT32_MAX - b->oct_len) {
+		b->last_error = error_value_out_of_range;
+		return false;
+	}
 	uint32_t need = b->oct_len + len;
-	if (need > BVN_DOM_OCT_MAX_BYTES) return false;
+	if (need > BVN_DOM_OCT_MAX_BYTES) {
+		b->last_error = error_value_out_of_range;
+		return false;
+	}
 	if (need > b->oct_cap) {
 		uint32_t nc = b->oct_cap ? b->oct_cap : 256u;
 		while (nc < need) {
@@ -253,9 +261,15 @@ static bool builder_oct_append(bvn_builder_t *b, const uint8_t *data,
 			nc *= 2u;
 		}
 		if (nc > BVN_DOM_OCT_MAX_BYTES) nc = BVN_DOM_OCT_MAX_BYTES;
-		if (nc < need) return false;
+		if (nc < need) {
+			b->last_error = error_value_out_of_range;
+			return false;
+		}
 		uint8_t *nb = realloc(b->oct_buf, nc);
-		if (!nb) return false;
+		if (!nb) {
+			b->last_error = error_value_out_of_range;
+			return false;
+		}
 		b->oct_buf = nb;
 		b->oct_cap = nc;
 	}

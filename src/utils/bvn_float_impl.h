@@ -24,10 +24,13 @@
 
 #ifndef BVN_FLOAT_IMPL_H_
 #define BVN_FLOAT_IMPL_H_
-#include "bvn_float.h"   /* public API (bvn_float_alloc/from_str/to_*): the
-                          * binary and fixed-point string parsers below route
-                          * through the arbitrary-precision heap engine, so they
-                          * need its declarations regardless of include site. */
+/* Public API (bvn_float_alloc/from_str/to_*): the binary and fixed-point
+ * string parsers below route through the arbitrary-precision heap engine, so
+ * they need its declarations regardless of include site. Include the public
+ * header directly: "bvn_float.h" from here resolves to the legacy shim in
+ * this directory, which includes this file again (clangd's preamble then
+ * reports the main file as recursively included). */
+#include "../../include/bvn_float.h"
 #include "bvn_int.h"
 #include <limits.h>
 #include <stdbool.h>

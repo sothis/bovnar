@@ -44,11 +44,11 @@
   };
 
   var wasm = null;
-  import('./bovnar_wasm.js?v=61cc99225af6')
+  import('./bovnar_wasm.js?v=d55b01ea74b1')
     .then(function (m) { return m.loadBovnar(); })
     .then(function (b) {
       wasm = b;
-      try { window.dispatchEvent(new Event('bovnar-wasm-ready')); } catch (_) {}
+      try { window.dispatchEvent(new Event('bovnar-wasm-ready')); } catch {}
     })
     .catch(function (e) {
       if (window.console) console.warn('bovnar: WASM parser failed to load', e);
@@ -708,7 +708,7 @@
         }
       return null;
     }
-    try { return walk(tree.children); } catch (_) { return null; }
+    try { return walk(tree.children); } catch { return null; }
   }
   function docTierError(text) {
     try {
@@ -722,7 +722,7 @@
       if (!d || d.ok || !d.error) return null;
       return { code: d.error_name, codeNum: d.error, message: d.error_name,
                line: 0, col: 0, offset: 0, tier: 'document' };
-    } catch (_) { return null; }
+    } catch { return null; }
   }
   /* Single source of both streams, shared by parseFaithful and parseBovnar.
      bvnr_wasm_parse runs ONE reader carrying both callbacks; the two older

@@ -29,7 +29,7 @@
 // reader-side C API: the bvnr_read_flags_t assertions and limits, and a unit
 // policy. See "Reader options" below.
 
-import createBovnar from './bovnar_wasm_core.js?v=fc487ff1a508';
+import createBovnar from './bovnar_wasm_core.js?v=b9d04ee10599';
 
 const enc = new TextEncoder();
 

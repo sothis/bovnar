@@ -25,5 +25,7 @@
 #ifndef BVN_FLOAT_LEGACY_SHIM_H_
 #define BVN_FLOAT_LEGACY_SHIM_H_
 #include "../../include/bvn_float.h"
+/* bvn_float_impl.h includes the public header directly, so this shim is not
+ * re-entered through it (clangd's preamble check). */
 #include "bvn_float_impl.h"
 #endif

@@ -36,7 +36,7 @@ import io
 
 from ._ffi import get_library
 from .exceptions import BovnarArgumentError
-from .structs import BvnrSink, BvnrSource, PULL_FUNC, PUSH_FUNC, FLUSH_FUNC
+from .structs import FLUSH_FUNC, PULL_FUNC, PUSH_FUNC, BvnrSink, BvnrSource
 
 
 def is_stream(obj) -> bool:
@@ -97,7 +97,7 @@ class PullSource:
     DemuxFeed.
     """
 
-    __slots__ = ('handle', 'exc', '_cb')
+    __slots__ = ('_cb', 'exc', 'handle')
 
     def __init__(self, obj, on_pull=None) -> None:
         # on_pull(buf_address, n) sees every pull's bytes before the reader
@@ -144,10 +144,12 @@ class PullSource:
                 if on_pull is not None:
                     on_pull(buf, n)
                 got[0] = n
+                # pi-lens-ignore: no-init-return -- ctypes callback, not __init__
                 return True
             except BaseException as exc:            # noqa: BLE001 (re-raised by the caller)
                 if self.exc is None:
                     self.exc = exc
+                # pi-lens-ignore: no-init-return -- ctypes callback, not __init__
                 return False
 
         self._cb = PULL_FUNC(pull)
@@ -166,7 +168,7 @@ class PushSink:
     the object has one, runs at ``Writer.flush()`` and ``Writer.finish()``.
     """
 
-    __slots__ = ('handle', 'exc', 'busy', '_push', '_flush')
+    __slots__ = ('_flush', '_push', 'busy', 'exc', 'handle')
 
     def __init__(self, obj) -> None:
         _refuse_text(obj)
@@ -204,26 +206,31 @@ class PushSink:
                 data = ctypes.string_at(buf, n)
                 if sendall is not None:
                     sendall(data)
+                    # pi-lens-ignore: no-init-return -- ctypes callback, not __init__
                     return True
                 # bytes for the first write, as a caller of write() expects;
                 # a memoryview of the rest only after a short write.
                 rest = data
+                assert write is not None       # the guard above: no sendall
                 while rest:
                     k = write(rest)
+                    if k is None and raw:
+                        raise BlockingIOError(
+                            "the sink is non-blocking and took nothing")
                     if k is None:
-                        if raw:
-                            raise BlockingIOError(
-                                "the sink is non-blocking and took nothing")
+                        # pi-lens-ignore: no-init-return -- ctypes callback, not __init__
                         return True
                     if type(k) is not int or not 0 < k <= len(rest):
                         raise BovnarArgumentError(
                             f"{type(obj).__name__}.write() of {len(rest)} "
                             f"bytes returned {k!r}")
                     rest = memoryview(rest)[k:]
+                # pi-lens-ignore: no-init-return -- ctypes callback, not __init__
                 return True
             except BaseException as exc:            # noqa: BLE001 (re-raised by the caller)
                 if self.exc is None:
                     self.exc = exc
+                # pi-lens-ignore: no-init-return -- ctypes callback, not __init__
                 return False
             finally:
                 self.busy = False
@@ -231,11 +238,14 @@ class PushSink:
         def do_flush(_sink):
             self.busy = True
             try:
-                flush()
+                if flush is not None:
+                    flush()
+                # pi-lens-ignore: no-init-return -- ctypes callback, not __init__
                 return True
             except BaseException as exc:            # noqa: BLE001 (re-raised by the caller)
                 if self.exc is None:
                     self.exc = exc
+                # pi-lens-ignore: no-init-return -- ctypes callback, not __init__
                 return False
             finally:
                 self.busy = False

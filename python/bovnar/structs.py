@@ -848,7 +848,8 @@ class BvnDomEntry(ctypes.Structure):
 def make_data_key(key: str) -> tuple:
     raw = key.encode('utf-8')
     d = BvnrData()
-    d.data = ctypes.cast(ctypes.c_char_p(raw), ctypes.c_void_p)
+    # ctypes types c_void_p fields as int | None; the cast is the pointer.
+    d.data = ctypes.cast(ctypes.c_char_p(raw), ctypes.c_void_p)  # pyright: ignore[reportAttributeAccessIssue]
     d.length = len(raw)
     return d, raw
 
@@ -859,7 +860,8 @@ def make_data_value(value_str: str,
     d = BvnrData()
     d.value_type = vt
     d.value_unit = vu
-    d.data = ctypes.cast(ctypes.c_char_p(raw), ctypes.c_void_p)
+    # ctypes types c_void_p fields as int | None; the cast is the pointer.
+    d.data = ctypes.cast(ctypes.c_char_p(raw), ctypes.c_void_p)  # pyright: ignore[reportAttributeAccessIssue]
     d.length = len(raw)
     return d, raw
 

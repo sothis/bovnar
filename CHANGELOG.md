@@ -12,7 +12,7 @@ implements; the highest spec a build understands is reported by
 numbers were the same. They part at 2.0.0, which breaks the ABI and the Python
 API and implements spec 1.2.
 
-## [Unreleased]
+## [2.2.1]
 
 ### Security
 
@@ -86,6 +86,13 @@ API and implements spec 1.2.
   `rust_prebuilt` links and tests it on UCRT64 and fails if a linked
   executable imports `msvcrt.dll`. Other Windows GNU targets still compile
   the C sources.
+
+## [Unreleased]
+
+### Security
+
+### Added
+
 
 ### Changed
 

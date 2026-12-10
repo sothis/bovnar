@@ -14,6 +14,37 @@ API and implements spec 1.2.
 
 ## [Unreleased]
 
+### Security
+
+- **Three denial-of-service fixes, published as GitHub security advisories.**
+  Each is a work bound that the input, rather than the caller, decided.
+
+  [GHSA-4j76-9w83-hf89](https://github.com/sothis/bovnar/security/advisories/GHSA-4j76-9w83-hf89)
+  (high): the range check for integer types wider than 64 bits rebuilt the
+  bound 2^w-1 as a decimal digit array for every value, w schoolbook
+  doublings each. A 197 KB document of `uint:32768` values cost 17.8 s of CPU
+  and a megabyte cost minutes. The literal is parsed once now and its bit
+  length compared against w, and `bvn_int_from_str` takes k digits per
+  multiply-add, so the parse is linear; the same document reads in 0.13 s.
+  Nothing about which values are in range changed (a 36 884-case differential
+  sweep across widths, bases and signs agrees with the previous build).
+
+  [GHSA-pfrf-mfhm-36pj](https://github.com/sothis/bovnar/security/advisories/GHSA-pfrf-mfhm-36pj)
+  (medium): the `max_conversion_length` precheck allowed a fixed 9865-digit
+  drift whenever the source and target unit differed, so a near-unity factor
+  (`m` to `km`) still parsed and converted a 9800-digit value per nine-byte
+  literal before the render cap refused it. The allowance is measured from
+  the actual conversion factor, and only when the literal's own exponent is
+  already past the cap.
+
+  [GHSA-r7c3-97mv-9vgw](https://github.com/sothis/bovnar/security/advisories/GHSA-r7c3-97mv-9vgw)
+  (medium): the fd backend retried `EAGAIN` through `poll()` with an
+  infinite timeout, so a blocking socket's `SO_RCVTIMEO` / `SO_SNDTIMEO`
+  expiry — which is reported with that same errno — was swallowed and
+  `bvnr_read()` never returned while the peer stayed silent. The backend asks
+  the descriptor whether it is non-blocking (`F_GETFL`/`O_NONBLOCK`) instead
+  of inferring it from errno; the non-blocking retry is unchanged.
+
 ### Added
 
 - **The Rust crate ships a prebuilt C library for Linux x86_64.** On

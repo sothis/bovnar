@@ -2,40 +2,6 @@
 
 Open items, bucketed by the release that can take them.
 
-## 2.2.1 — patch (bug fixes, no API change)
-
-- [ ] `bvnr_write_bvni_unit` validates the width inside the annotation, after
-  `emit_key`, so an illegal width leaves a dangling `.k=` in the output. Check
-  it before `emit_key`, as `bvnr_write_bvnf_base_unit` does
-  (`src/writer/bovnar_write_utils.c:623`).
-- [ ] A bad byte in the leading comment sets `ver_checked` and skips `#!bovnar`
-  enforcement: with `strict_version` set, `#!bovnar 9.9 \xff` reports
-  `invalid_utf8_byte`, not `unsupported_spec_version`
-  (`src/lexer/bovnar_lexer.c:363`; verified with a live probe).
-- [ ] The DOM builder's 256 MiB octet cap returns false without setting
-  `last_error`, so an oversized stream reports `error_scanner_callback_failed`
-  (`src/dom/bovnar_dom_builder.c:248`).
-- [ ] `bvn_float_alloc` / `bvn_float_init_buf` leave `_reserved[4]`
-  uninitialised; zero it as the other initializers do
-  (`src/utils/bvn_float.c:228`).
-- [ ] `bvn_ser_reduced_number` returns -1 with `ser_error` unset on the
-  `malloc` failure and labels later allocation failures
-  `error_value_out_of_range`; set one error consistently
-  (`src/writer/bovnar_writer.c:2069`).
-- [ ] Rust `Writer::open_mem` allocates `vec![0; cap]` with the caller's `cap`;
-  a huge `cap` aborts instead of returning `Error::Argument`
-  (`rust/src/ffi.rs:1549`).
-- [ ] Rust `Decimal::terminating` loops over the denominator's 2s and 5s
-  without the `FRACTION_EXPONENT_CAP` `Quantity::fraction` uses; a hand-built
-  `Value::Fraction` can spin (`rust/src/decimal.rs:139`).
-- [ ] Python `Unit(5)` raises `BovnarArgumentError` for a wrong *type*,
-  against the TypeError-for-wrong-type rule; `compatible_with` /
-  `convert_factor` inherit it (`python/bovnar/unit.py:88`).
-- [ ] `DomDoc.parse` / `dom_parse` surface raw `ctypes`/`len()` `TypeError`s
-  (e.g. `dom_parse(5)`), and disagree on `str` (`dom_parse` accepts it,
-  `DomDoc.parse` does not); route both through the same argument checks
-  (`python/bovnar/dom.py:437`).
-
 ## 2.3.0 — minor (additive)
 
 - [ ] Python feed parity: per-call `want_unit` / `on_error` / `on_verified` /

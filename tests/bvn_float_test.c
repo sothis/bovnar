@@ -725,8 +725,21 @@ static void test_bvnf_lifecycle(void)
 	/* stack init */
 	bvn_limb_t buf[BVN_FLOAT_NLIMBS(53u)];
 	bvn_float_t g;
+	memset(&g, 0xa5, sizeof g);   /* dirty the reserved tail on purpose */
 	bvn_float_init_buf(&g, 53u, buf, BVN_FLOAT_NLIMBS(53u));
 	CHECK(bvn_float_is_zero(&g), "init_buf → +0");
+	CHECK(g._reserved[0] == 0 && g._reserved[1] == 0 &&
+	      g._reserved[2] == 0 && g._reserved[3] == 0,
+	      "init_buf zeroes the reserved tail");
+	/* alloc zeroes it too */
+	bvn_float_t *z = bvn_float_alloc(64u);
+	CHECK(z != NULL, "bvn_float_alloc(64) for reserved check");
+	if (z) {
+		CHECK(z->_reserved[0] == 0 && z->_reserved[1] == 0 &&
+		      z->_reserved[2] == 0 && z->_reserved[3] == 0,
+		      "alloc zeroes the reserved tail");
+		bvn_float_free(z);
+	}
 
 	/* special setters */
 	bvn_float_set_nan(&g);

@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
+#include <sys/time.h>
 #include <time.h>
 #include <unistd.h>
 #include "bovnar.h"
@@ -900,6 +901,43 @@ static void test_rt_nonblocking_source(void)
 	}
 }
 
+/*
+ * GHSA-r7c3-97mv-9vgw: a blocking socket reports SO_RCVTIMEO as EAGAIN, and
+ * the fd backend used to poll() it with an infinite timeout and retry, so the
+ * caller's receive timeout never fired. Only a genuinely non-blocking fd may
+ * be waited on; a blocking one must surface the timeout.
+ */
+static void test_rt_blocking_source_timeout(void)
+{
+	printf("  test_rt_blocking_source_timeout...\n");
+	int sv[2];
+	if (socketpair(AF_UNIX, SOCK_STREAM, 0, sv) != 0) {
+		ASSERT_TRUE(false, "socketpair must succeed");
+		return;
+	}
+	struct timeval tv = { .tv_sec = 0, .tv_usec = 200000 };
+	ASSERT_TRUE(setsockopt(sv[1], SOL_SOCKET, SO_RCVTIMEO, &tv, sizeof tv) == 0,
+				"set SO_RCVTIMEO");
+	static const char partial[] = ".a = 1; .b = ";
+	ASSERT_TRUE(write(sv[0], partial, sizeof partial - 1) ==
+			(ssize_t)(sizeof partial - 1), "write partial document");
+
+	bvnr_source_t src;
+	bvnr_source_from_fd(&src, sv[1]);
+	bvnr_read_flags_t flags = {0};
+	bvnr_reader_t *r = bvnr_reader_create();
+	time_t t0 = time(NULL);
+	alarm(10);
+	bool ok = r && bvnr_open_read_source(r, &src, NULL, &flags) && bvnr_read(r);
+	alarm(0);
+	time_t elapsed = time(NULL) - t0;
+	ASSERT_TRUE(!ok, "a blocking fd's SO_RCVTIMEO is not swallowed by poll");
+	ASSERT_TRUE(elapsed < 5, "returns at the socket timeout, not never");
+	if (r) bvnr_reader_destroy(r);
+	close(sv[0]);
+	close(sv[1]);
+}
+
 int main(void)
 {
 	printf("Running bovnar_socketpair_roundtrip_test suite...\n");
@@ -913,6 +951,7 @@ int main(void)
 	test_rt_many_assignments();
 	test_rt_datetime_fraction_streamed();
 	test_rt_nonblocking_source();
+	test_rt_blocking_source_timeout();
 
 	if (g_failures == 0) {
 		printf("PASSED %d tests\n", g_tests);

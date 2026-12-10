@@ -51,6 +51,18 @@ static bool bvn_fd_wait(int fd, short events)
 	} while (r < 0 && errno == EINTR);
 	return r > 0 && !(pfd.revents & (POLLERR | POLLNVAL));
 }
+/*
+ * EAGAIN on a NON-BLOCKING descriptor means "would block", and the poll above
+ * is what makes progress. On a blocking socket it is the SO_RCVTIMEO /
+ * SO_SNDTIMEO expiry, and polling there would wait forever, swallowing the
+ * timeout the caller configured (GHSA-r7c3-97mv-9vgw). Ask the descriptor
+ * which case it is instead of guessing from errno.
+ */
+static bool bvn_fd_is_nonblocking(int fd)
+{
+	int fl = fcntl(fd, F_GETFL, 0);
+	return fl >= 0 && (fl & O_NONBLOCK) != 0;
+}
 #endif
 /*
  * Source/sink backends.
@@ -81,6 +93,7 @@ static bool pull_fd(bvnr_source_t* s, void* buf, uint32_t want, uint32_t* got)
 		if (errno == EINTR) continue;
 #if !defined(_WIN32)
 		if ((errno == EAGAIN || errno == EWOULDBLOCK) &&
+		    bvn_fd_is_nonblocking(impl->fd) &&
 		    bvn_fd_wait(impl->fd, POLLIN))
 			continue;
 #endif
@@ -127,6 +140,7 @@ static bool push_fd(bvnr_sink_t* s, const void* buf, uint32_t len)
 			if (errno == EINTR) continue;
 #if !defined(_WIN32)
 			if ((errno == EAGAIN || errno == EWOULDBLOCK) &&
+			    bvn_fd_is_nonblocking(impl->fd) &&
 			    bvn_fd_wait(impl->fd, POLLOUT))
 				continue;
 #endif

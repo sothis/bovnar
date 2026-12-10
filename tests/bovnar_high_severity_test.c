@@ -41,6 +41,7 @@ static int g_failures = 0;
  * a running offset walks that offset past the buffer as soon as one call
  * truncates -- and the next call then sizes its write from a negative space.
  * Clamp instead: a full buffer keeps the offset on its last usable byte. */
+__attribute__((format(printf, 4, 5)))
 static size_t appendf(char *dst, size_t cap, size_t off, const char *fmt, ...)
 {
 	va_list ap;
@@ -862,6 +863,42 @@ static void test_recovery_review_2026_11(void)
 		ASSERT_TRUE(e == error_unsupported_spec_version ||
 			    e == error_invalid_spec_version,
 			    "strict_version: get_error names the version");
+		bvnr_reader_destroy(p.r);
+	}
+	/* A bad byte after a complete directive must not hide the version from
+	 * strict_version: the byte is recovered, but the version was already
+	 * knowable, and an unsupported one still refuses the document. */
+	static const char bad_after[] = "#!bovnar 9.9 \xff\n.a = 1;\n";
+	p = (getter_probe_t){ .r = bvnr_reader_create() };
+	if (p.r) {
+		bvnr_read_flags_t f = {
+			.on_error = probe_getters_in_on_error, .userdata = &p,
+			.continue_on_error = true, .strict_version = true,
+		};
+		bvnr_open_read_mem(p.r, bad_after, sizeof bad_after - 1, NULL, 0, &f);
+		ok = bvnr_read(p.r);
+		ASSERT_FALSE(ok, "strict_version: a bad byte does not hide the version");
+		ASSERT_EQ_INT(bvnr_reader_get_error(p.r),
+			      error_unsupported_spec_version,
+			      "strict_version: the final error names the version");
+		ASSERT_EQ_UINT(bvnr_reader_get_recovery_count(p.r), 1,
+			       "strict_version: the bad byte itself is recovered");
+		bvnr_reader_destroy(p.r);
+	}
+	/* A bad byte inside the version number leaves it unknowable, which
+	 * strict_version refuses as a malformed directive. */
+	static const char bad_inside[] = "#!bovnar 9.\xff" "9\n.a = 1;\n";
+	p = (getter_probe_t){ .r = bvnr_reader_create() };
+	if (p.r) {
+		bvnr_read_flags_t f = {
+			.on_error = probe_getters_in_on_error, .userdata = &p,
+			.continue_on_error = true, .strict_version = true,
+		};
+		bvnr_open_read_mem(p.r, bad_inside, sizeof bad_inside - 1, NULL, 0, &f);
+		ok = bvnr_read(p.r);
+		ASSERT_FALSE(ok, "strict_version: a corrupted version is refused");
+		ASSERT_EQ_INT(bvnr_reader_get_error(p.r), error_invalid_spec_version,
+			      "strict_version: the version cannot be known");
 		bvnr_reader_destroy(p.r);
 	}
 	/* Without strict_version a malformed directive is still recovered. */

@@ -239,6 +239,12 @@ bvn_float_t *bvn_float_alloc(uint32_t prec)
 	f->_d      = d;
 	f->_nlimbs = nl;
 	f->_heap   = true;
+	/* Zero the reserved tail so a by-value copy carries no indeterminate
+	 * bytes (matches the other initializers). */
+	f->_reserved[0] = 0;
+	f->_reserved[1] = 0;
+	f->_reserved[2] = 0;
+	f->_reserved[3] = 0;
 	return f;
 }
 void bvn_float_free(bvn_float_t *f)
@@ -256,6 +262,10 @@ void bvn_float_init_buf(bvn_float_t *f, uint32_t prec,
 	f->_d      = buf;
 	f->_nlimbs = nlimbs;
 	f->_heap   = false;
+	f->_reserved[0] = 0;
+	f->_reserved[1] = 0;
+	f->_reserved[2] = 0;
+	f->_reserved[3] = 0;
 	memset(buf, 0, (size_t)nlimbs * sizeof(bvn_limb_t));
 }
 /*

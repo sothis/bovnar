@@ -281,7 +281,13 @@ impl Writer {
     ) -> Result<Self> {
         let pretty = options.pretty;
         let state = ffi::PushState::owned(Box::new(out), sink_cap(cap));
-        Self::open(options, |h, flags| h.open_sink(state, pretty, flags))
+        Self::open(options, |h, flags| {
+            if h.open_sink(state, pretty, flags) {
+                Ok(())
+            } else {
+                Err(writer_error(h))
+            }
+        })
     }
 
     /// A writer whose document streams into any [`std::io::Write`], such as
@@ -344,7 +350,13 @@ impl Writer {
                 emit_version,
                 ..WriteOptions::default()
             },
-            |h, flags| h.open_sink(state, pretty, flags),
+            |h, flags| {
+                if h.open_sink(state, pretty, flags) {
+                    Ok(())
+                } else {
+                    Err(writer_error(h))
+                }
+            },
         )
     }
 
@@ -352,7 +364,7 @@ impl Writer {
     /// (its `pretty` is `open`'s to pass).
     fn open(
         options: WriteOptions,
-        open: impl FnOnce(&mut ffi::WriterHandle, BvnrWriteFlags) -> bool,
+        open: impl FnOnce(&mut ffi::WriterHandle, BvnrWriteFlags) -> Result<()>,
     ) -> Result<Self> {
         let handle = ffi::WriterHandle::new().ok_or(Error::OutOfMemory("bvnr_writer_create()"))?;
         let mut w = Writer {
@@ -378,9 +390,7 @@ impl Writer {
                 &mut flags,
             );
         }
-        if !open(&mut w.handle, flags) {
-            return Err(w.error());
-        }
+        open(&mut w.handle, flags)?;
         Ok(w)
     }
 
@@ -946,22 +956,27 @@ impl Writer {
     /// The writer's error; for a callback sink that failed, what the
     /// destination reported, or the cap it reached.
     fn error(&self) -> Error {
-        let (code, offset) = self.handle.error();
-        if code == ErrorCode::WritingToSink as i32
-            && let Some(sink) = self.handle.sink()
-        {
-            if let Some(e) = sink.io_error() {
-                return Error::io(ErrorCode::WritingToSink, e);
-            }
-            if sink.exhausted() {
-                return Error::Write {
-                    code: ErrorCode::SinkBufferExhausted as i32,
-                    offset,
-                };
-            }
-        }
-        Error::Write { code, offset }
+        writer_error(&self.handle)
     }
+}
+
+/// [`Writer::error`] for a handle, also usable while `open` still owns it.
+fn writer_error(handle: &ffi::WriterHandle) -> Error {
+    let (code, offset) = handle.error();
+    if code == ErrorCode::WritingToSink as i32
+        && let Some(sink) = handle.sink()
+    {
+        if let Some(e) = sink.io_error() {
+            return Error::io(ErrorCode::WritingToSink, e);
+        }
+        if sink.exhausted() {
+            return Error::Write {
+                code: ErrorCode::SinkBufferExhausted as i32,
+                offset,
+            };
+        }
+    }
+    Error::Write { code, offset }
 }
 
 /// A key the C mux and embedding calls can take: no NUL byte.

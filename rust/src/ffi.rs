@@ -1545,11 +1545,31 @@ impl WriterHandle {
     }
 
     /// `bvnr_open_write_mem` into a fresh buffer of `cap` bytes.
-    pub fn open_mem(&mut self, cap: usize, pretty: bool, mut flags: BvnrWriteFlags) -> bool {
-        self.buf = vec![0; cap];
+    ///
+    /// A caller-sized buffer is the one allocation here that can be absurd:
+    /// `vec![0; cap]` aborted on capacity overflow or OOM. Refuse it as the
+    /// argument error it is instead of taking the process down.
+    pub fn open_mem(
+        &mut self,
+        cap: usize,
+        pretty: bool,
+        mut flags: BvnrWriteFlags,
+    ) -> Result<(), crate::Error> {
+        if cap > isize::MAX as usize {
+            return Err(crate::Error::argument(format!(
+                "memory buffer capacity {cap} is too large"
+            )));
+        }
+        self.buf = Vec::new();
+        if self.buf.try_reserve_exact(cap).is_err() {
+            return Err(crate::Error::argument(format!(
+                "cannot allocate a {cap}-byte writer buffer"
+            )));
+        }
+        self.buf.resize(cap, 0);
         // SAFETY: the writer is live and `buf` (cap bytes) lives, unmoved and
         // unresized, as long as the writer; `flags` is only read during the call.
-        unsafe {
+        let ok = unsafe {
             bvnr_open_write_mem(
                 self.ptr.as_ptr(),
                 self.buf.as_mut_ptr().cast(),
@@ -1557,6 +1577,12 @@ impl WriterHandle {
                 pretty,
                 &mut flags,
             )
+        };
+        if ok {
+            Ok(())
+        } else {
+            let (code, offset) = self.error();
+            Err(crate::Error::Write { code, offset })
         }
     }
 

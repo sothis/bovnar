@@ -2065,7 +2065,12 @@ static int bvn_ser_reduced_number(bvnr_serializer_t *s, const bvnr_data_t *d,
 	uint32_t n = d->length;
 	if ((size_t)n + 1u > sizeof small) {
 		nb = malloc((size_t)n + 1u);
-		if (!nb) return -1;
+		/* Same error as every later failure on this path: the reduced form
+		 * cannot be written. Left unset, the caller reported a sink problem. */
+		if (!nb) {
+			s->ser_error = error_value_out_of_range;
+			return -1;
+		}
 	}
 	memcpy(nb, d->data, n);
 	nb[n] = '\0';

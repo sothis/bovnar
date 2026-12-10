@@ -12,6 +12,86 @@ implements; the highest spec a build understands is reported by
 numbers were the same. They part at 2.0.0, which breaks the ABI and the Python
 API and implements spec 1.2.
 
+## [2.2.1] - 2026-12-10
+
+### Security
+
+- **Three denial-of-service fixes, published as GitHub security advisories.**
+  Each is a work bound that the input, rather than the caller, decided.
+
+  [GHSA-4j76-9w83-hf89](https://github.com/sothis/bovnar/security/advisories/GHSA-4j76-9w83-hf89)
+  (high): the range check for integer types wider than 64 bits rebuilt the
+  bound 2^w-1 as a decimal digit array for every value, w schoolbook
+  doublings each. A 197 KB document of `uint:32768` values cost 17.8 s of CPU
+  and a megabyte cost minutes. The literal is parsed once now and its bit
+  length compared against w, and `bvn_int_from_str` takes k digits per
+  multiply-add, so the parse is linear; the same document reads in 0.13 s.
+  Nothing about which values are in range changed (a 36 884-case differential
+  sweep across widths, bases and signs agrees with the previous build).
+
+  [GHSA-pfrf-mfhm-36pj](https://github.com/sothis/bovnar/security/advisories/GHSA-pfrf-mfhm-36pj)
+  (medium): the `max_conversion_length` precheck allowed a fixed 9865-digit
+  drift whenever the source and target unit differed, so a near-unity factor
+  (`m` to `km`) still parsed and converted a 9800-digit value per nine-byte
+  literal before the render cap refused it. The allowance is measured from
+  the actual conversion factor, and only when the literal's own exponent is
+  already past the cap.
+
+  [GHSA-r7c3-97mv-9vgw](https://github.com/sothis/bovnar/security/advisories/GHSA-r7c3-97mv-9vgw)
+  (medium): the fd backend retried `EAGAIN` through `poll()` with an
+  infinite timeout, so a blocking socket's `SO_RCVTIMEO` / `SO_SNDTIMEO`
+  expiry — which is reported with that same errno — was swallowed and
+  `bvnr_read()` never returned while the peer stayed silent. The backend asks
+  the descriptor whether it is non-blocking (`F_GETFL`/`O_NONBLOCK`) instead
+  of inferring it from errno; the non-blocking retry is unchanged.
+
+### Fixed
+
+- **An illegal `bvni` width or base left a dangling key.**
+  `bvnr_write_bvni_unit` checked the width and base inside the annotation,
+  after the key had gone out, so a refused call left `.k=` in the output. It
+  refuses both before the key now, as `bvnr_write_bvnf_base_unit` does.
+
+- **`strict_version` held past a bad byte in the leading comment.** An
+  invalid byte inside the first comment marked the version as checked, so
+  with `strict_version` set `#!bovnar 9.9 \xff` reported
+  `invalid_utf8_byte` and the directive escaped the check. The directive
+  captured before the bad byte is enforced now: an unsupported version is
+  `error_unsupported_spec_version` and a malformed one
+  `error_invalid_spec_version`. Lenient mode is unchanged.
+
+- **The DOM's 256 MiB octet cap names itself.** A stream over the cap, or an
+  octet buffer that could not grow, returned without an error of its own, so
+  the caller saw `error_scanner_callback_failed`. It is
+  `error_value_out_of_range` now.
+
+- **A reduced number whose buffer cannot be allocated sets `ser_error`.**
+  `bvn_ser_reduced_number` returned -1 with no error on that `malloc`
+  failure, which the caller reported as a sink problem. It sets
+  `error_value_out_of_range`, the error the rest of that path uses.
+
+- **`bvn_float_alloc` and `bvn_float_init_buf` zero the reserved tail**, as
+  the other initializers do, so a by-value copy carries no indeterminate
+  bytes.
+
+- **Rust: a caller-sized writer buffer no longer aborts.** A memory writer
+  with an absurd capacity ran `vec![0; cap]` and took the process down on
+  capacity overflow or OOM. The buffer is reserved fallibly, and either
+  failure is an `Error::Argument`.
+
+- **Rust: a hand-built `Value::Fraction` cannot spin `dumps`.** The
+  terminating-decimal expansion counted the denominator's 2s and 5s without
+  a bound, so a denominator of 2^100001 built a 100001-digit power of ten.
+  It is refused past `FRACTION_EXPONENT_CAP`, the cap `Quantity::fraction`
+  already applies to a literal, with an `Error::Argument`.
+
+- **Python: a wrong argument type is a `TypeError`.** `Unit(5)` raised
+  `BovnarArgumentError`, and `compatible_with` / `convert_factor` inherited
+  it. `DomDoc.parse(5)` and `dom_parse(5)` surfaced raw `len()` / `ctypes`
+  errors, and the two disagreed on `str`. Both go through one argument check
+  now: `str` is encoded UTF-8, `bytes`, `bytearray` and `memoryview` are
+  accepted, and anything else is a `TypeError` naming the type.
+
 ## [2.2.0] - 2026-11-15
 
 ### Added
@@ -6833,6 +6913,7 @@ arrays (including the homogeneity rules), structs, octet streams, references,
 and the error-code values. See [`RELEASE_NOTES_v1.0.0.md`](RELEASE_NOTES_v1.0.0.md)
 for the full notes.
 
+[2.2.1]: https://github.com/sothis/bovnar/releases/tag/v2.2.1
 [2.2.0]: https://github.com/sothis/bovnar/releases/tag/v2.2.0
 [2.1.0]: https://github.com/sothis/bovnar/releases/tag/v2.1.0
 [2.0.2]: https://github.com/sothis/bovnar/releases/tag/v2.0.2

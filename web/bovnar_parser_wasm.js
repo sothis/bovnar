@@ -44,7 +44,7 @@
   };
 
   var wasm = null;
-  import('./bovnar_wasm.js?v=61cc99225af6')
+  import('./bovnar_wasm.js?v=7df18b6a5fb9')
     .then(function (m) { return m.loadBovnar(); })
     .then(function (b) {
       wasm = b;

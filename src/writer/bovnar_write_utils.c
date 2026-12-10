@@ -603,6 +603,14 @@ bool bvnr_write_bvni_unit(bvnr_writer_t *w, const char *key,
 	 * which is illegal in those bases — reject it before emitting anything. */
 	if (n->negative && (effective_base == 64u || effective_base == 85u))
 		return bvn_writer_set_error(w, error_illegal_value_type);
+	/* Refuse an illegal width/base BEFORE the key goes out. The annotation
+	 * check that would catch it runs after emit_key, so the failed call left a
+	 * dangling ".k=" in the output (the bvnf variant checks the same way). */
+	if (width > BVN_MAX_INT_WIDTH)
+		return bvn_writer_set_error(w, error_illegal_value_type);
+	if (!((effective_base >= 2u && effective_base <= 62u) ||
+	      effective_base == 64u || effective_base == 85u))
+		return bvn_writer_set_error(w, error_illegal_value_type);
 	/* Width 0 is "the default", and the default is 64 -- to the reader as well,
 	 * which holds `<uint> 18446744073709551616` to 64 bits and refuses it. The
 	 * range check further down runs off the declared width, so with none

@@ -818,6 +818,39 @@ static void test_write_bvni_width0_is_64(void)
 	}
 }
 
+/* An illegal width/base is refused before the key goes out: the annotation
+ * check runs after emit_key, so the failed call used to leave a dangling
+ * ".k=" in the output. */
+static void test_write_bvni_bad_width_leaves_no_key(void)
+{
+	printf("  test_write_bvni_bad_width_leaves_no_key...\n");
+
+	static const struct { uint32_t width, base; } bad[] = {
+		{ 33000u, 10u },   /* width over BVN_MAX_INT_WIDTH */
+		{ 64u,     1u },   /* base outside {2-62,64,85}   */
+		{ 64u,    63u },
+	};
+	for (size_t i = 0; i < sizeof bad / sizeof bad[0]; i++) {
+		uint8_t output[1024];
+		bvnr_sink_t sink;
+		bvnr_writer_t *w = make_writer(output, sizeof(output), &sink);
+		bvn_int_t *n = bvn_int_alloc();
+		ASSERT_NOT_NULL(w, "make_writer must succeed");
+		ASSERT_NOT_NULL(n, "bvn_int_alloc must succeed");
+		if (!w || !n) { bvn_int_free(n); bvnr_writer_destroy(w); return; }
+		ASSERT_TRUE(bvn_int_from_str(n, "42", 10), "from_str");
+		uint64_t before = bvnr_writer_bytes_written(w);
+		ASSERT_FALSE(bvnr_write_bvni(w, "bad", n, bad[i].width, bad[i].base),
+			"illegal width/base must be refused");
+		ASSERT_EQ_INT(bvnr_writer_get_error(w), error_illegal_value_type,
+			"refused as error_illegal_value_type");
+		ASSERT_EQ_UINT(bvnr_writer_bytes_written(w), before,
+			"no key bytes may be emitted for a refused value");
+		bvn_int_free(n);
+		bvnr_writer_destroy(w);
+	}
+}
+
 /* ── fourth review round ─────────────────────────────────────────────────── */
 
 /* A writer on `out` with the given unit flags, and a 1.2 directive if asked. */
@@ -3770,6 +3803,7 @@ int main(void)
 	test_write_bvnf_base16();
 	test_write_bvni_decimal();
 	test_write_bvni_width0_is_64();
+	test_write_bvni_bad_width_leaves_no_key();
 	test_value_is_held_to_its_annotation();
 	test_unstated_integer_width_is_64();
 	test_reduce_rescales_whatever_the_event_type();

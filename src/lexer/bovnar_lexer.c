@@ -360,6 +360,34 @@ static bool bvn_recover_in_comment(bvnr_reader_t* p, bool ends_line)
 	++l->recovery_count;
 	++l->skipped_bytes;
 	if (first) {
+		/* A bad byte must not let the directive escape strict_version. The
+		 * bytes captured before it are the whole directive whenever it was
+		 * already complete, so enforce that prefix now; a truncated one is
+		 * malformed, which strict_version refuses just the same. Lenient
+		 * mode keeps the old rule: a first comment that needed recovery
+		 * declares nothing. */
+		if (l->strict_version && !l->ver_checked) {
+			uint16_t major = 0, minor = 0;
+			bvn_verdir_t vr = bvn_parse_version_directive(
+				l->ver_buf, l->ver_len, &major, &minor);
+			if (vr == BVN_VERDIR_OK) {
+				bool supported =
+					major == BVNR_SPEC_VERSION_MAJOR &&
+					minor <= BVNR_SPEC_VERSION_MINOR;
+				if (!supported) {
+					l->ver_checked = true;
+					bvn_lexer_set_error(p,
+						error_unsupported_spec_version);
+					bvn_notify_error(p);
+					return false;
+				}
+			} else if (vr == BVN_VERDIR_INVALID) {
+				l->ver_checked = true;
+				bvn_lexer_set_error(p, error_invalid_spec_version);
+				bvn_notify_error(p);
+				return false;
+			}
+		}
 		l->ver_checked = true;
 		l->next_state  = ends_line ? first_bom : first_comment_intro;
 	} else if (ends_line) {
@@ -2693,8 +2721,16 @@ static bool bvn_interpret_input_buffer(
 			if (l->continue_on_error) {
 				bool was_continuation = (saved_need > 0);
 				bool in_string_body = bvn_in_string_body(l);
-				if (bvn_recover_in_comment(p,
-					l->byte == 0x0a || l->byte == 0x0d)) {
+				bool in_comment = bvn_recover_in_comment(p,
+					l->byte == 0x0a || l->byte == 0x0d);
+				/* strict_version: a directive recovered from is still
+				 * enforced -- bvn_recover_in_comment set the error. */
+				if (!in_comment &&
+				    (p->val.last_error == error_unsupported_spec_version ||
+				     (l->strict_version &&
+				      p->val.last_error == error_invalid_spec_version)))
+					return false;
+				if (in_comment) {
 					if (!was_continuation || l->byte == 0x0a ||
 						l->byte == 0x0d)
 						continue;
@@ -2764,6 +2800,12 @@ static bool bvn_interpret_input_buffer(
 			if (l->continue_on_error) {
 				if (bvn_recover_in_comment(p, false))
 					continue;
+				/* strict_version: a directive recovered from is still
+				 * enforced -- bvn_recover_in_comment set the error. */
+				if (p->val.last_error == error_unsupported_spec_version ||
+				    (l->strict_version &&
+				     p->val.last_error == error_invalid_spec_version))
+					return false;
 				/* The byte just rejected may be the lead byte of a valid
 				 * multi-byte character (a stray "€" between statements).
 				 * Entering resync clears the UTF-8 progress, so its

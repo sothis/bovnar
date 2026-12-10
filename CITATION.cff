@@ -38,6 +38,16 @@ identifiers:
     description: >-
       Concept DOI of the documentation archive through 2.2.0. Later
       specification numbers are archived as their own concepts.
+  - type: doi
+    value: 10.5281/zenodo.25066492
+    description: >-
+      Concept DOI of the reference implementation for library minor 2.2,
+      opened with 2.2.1; it resolves to the newest patch of that minor.
+  - type: doi
+    value: 10.5281/zenodo.25066494
+    description: >-
+      Concept DOI of specification 1.2, opened with 2.2.1; it resolves to the
+      newest corrigendum of that specification.
   # The version DOIs of this release, 2.2.0; those of earlier releases
   # (2.1.0, 2.0.2, 2.0.1, 2.0.0, 1.1.0) are in README.md.
   - type: doi

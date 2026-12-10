@@ -38,6 +38,8 @@
 - **Website:** https://www.bovnar.io
 - **Prebuilt downloads:** https://www.bovnar.io/download/
 - **IANA media type (`text/vnd.bovnar`):** https://www.iana.org/assignments/media-types/text/vnd.bovnar
+- **DOI — Specification 1.2:** https://doi.org/10.5281/zenodo.25066494
+- **DOI — Source (2.2 line):** https://doi.org/10.5281/zenodo.25066492
 - **DOI — Documentation (through 2.2.0):** https://doi.org/10.5281/zenodo.21443295
 - **DOI — Source (through 2.2.0):** https://doi.org/10.5281/zenodo.21443008
 
@@ -896,7 +898,7 @@ Releases through 2.2.0 share two concept DOIs. The source concept resolves to 2.
 
 Documentation and specification through 2.2.0: https://doi.org/10.5281/zenodo.21443295
 
-From the next release on, the specification and the reference implementation are separate concepts. One concept holds one specification number and resolves to the newest corrigendum of that number. One concept holds one library minor and resolves to the newest patch of that minor, which is the version of the C library and of every binding. `zenodo_concepts.json` records those ids when the release is deposited. A document's `#!bovnar` number stays parsable from the spec concept for that number and the implementation concept it points at.
+From 2.2.1 on, the specification and the reference implementation are separate concepts. One concept holds one specification number and resolves to the newest corrigendum of that number; specification 1.2 is [10.5281/zenodo.25066494](https://doi.org/10.5281/zenodo.25066494) (2.2.1: [10.5281/zenodo.25066495](https://doi.org/10.5281/zenodo.25066495)). One concept holds one library minor and resolves to the newest patch of that minor, which is the version of the C library and of every binding; the 2.2 line is [10.5281/zenodo.25066492](https://doi.org/10.5281/zenodo.25066492) (2.2.1: [10.5281/zenodo.25066493](https://doi.org/10.5281/zenodo.25066493)). `zenodo_concepts.json` records those ids; a release writes them back when it is deposited. A document's `#!bovnar` number stays parsable from the spec concept for that number and the implementation concept it points at.
 
 To pin a release already in the closed archive, use its version DOI — [2.2.0 source](https://doi.org/10.5281/zenodo.24250459), [2.2.0 documentation and specification](https://doi.org/10.5281/zenodo.24250462); for 2.1.0, [source](https://doi.org/10.5281/zenodo.24111262) and [documentation and specification](https://doi.org/10.5281/zenodo.24111263); for 2.0.2, [source](https://doi.org/10.5281/zenodo.23963398) and [documentation and specification](https://doi.org/10.5281/zenodo.23963399); for 2.0.1, [source](https://doi.org/10.5281/zenodo.23958544) and [documentation and specification](https://doi.org/10.5281/zenodo.23958545); for 2.0.0, [source](https://doi.org/10.5281/zenodo.23934686) and [documentation and specification](https://doi.org/10.5281/zenodo.23934688); for 1.1.0, [source](https://doi.org/10.5281/zenodo.21443009) and [documentation and specification](https://doi.org/10.5281/zenodo.21443296).
 

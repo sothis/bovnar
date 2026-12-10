@@ -75,6 +75,14 @@ PROJECT_LINKS = [
     ("https://www.iana.org/assignments/media-types/text/vnd.bovnar",
      "IANA media type (text/vnd.bovnar)",
      "The registered media type for .bvnr documents."),
+    ("https://doi.org/10.5281/zenodo.25066494",
+     "DOI — Specification 1.2",
+     "Concept DOI for specification 1.2, opened with 2.2.1. It resolves to "
+     "the newest corrigendum of that number."),
+    ("https://doi.org/10.5281/zenodo.25066492",
+     "DOI — Source (2.2 line)",
+     "Concept DOI for the reference implementation of library minor 2.2, "
+     "opened with 2.2.1. It resolves to the newest patch of that minor."),
     ("https://doi.org/10.5281/zenodo.21443295",
      "DOI — Documentation (through 2.2.0)",
      "Concept DOI for the documentation archived through 2.2.0. Later "
@@ -255,6 +263,8 @@ def build_index_md_de(sections):
         f"- **Website:** {SITE}",
         "- **IANA-Medientyp (`text/vnd.bovnar`):** "
         "https://www.iana.org/assignments/media-types/text/vnd.bovnar",
+        "- **DOI — Spezifikation 1.2:** https://doi.org/10.5281/zenodo.25066494",
+        "- **DOI — Quellcode (2.2-Linie):** https://doi.org/10.5281/zenodo.25066492",
         "- **DOI — Dokumentation (bis 2.2.0):** https://doi.org/10.5281/zenodo.21443295",
         "- **DOI — Quellcode (bis 2.2.0):** https://doi.org/10.5281/zenodo.21443008",
         "",

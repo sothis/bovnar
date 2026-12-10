@@ -388,6 +388,25 @@ class DomNode:
 DOM_FD_MAX_BYTES = 256 * 1024 * 1024
 
 
+def _parse_data(data, *, who: str) -> bytes:
+    """The bytes of a DOM parse argument, or a TypeError naming the type.
+
+    ``DomDoc.parse`` and ``dom_parse`` both come through here, so they accept
+    the same things and fail the same way: a ``str`` is encoded UTF-8 (as
+    ``loads`` does), a ``bytearray``/``memoryview`` is copied, and anything
+    else is a wrong TYPE -- not a raw ``len()``/``ctypes`` error.
+    """
+    if isinstance(data, str):
+        return data.encode('utf-8')
+    if isinstance(data, bytes):
+        return data
+    if isinstance(data, (bytearray, memoryview)):
+        return bytes(data)
+    raise TypeError(
+        f"{who}() expects bytes, bytearray, memoryview or str, "
+        f"not {type(data).__name__}")
+
+
 class DomDoc:
     """
     Owning wrapper around a bvn_dom_doc_t.  Destruction of this object
@@ -435,9 +454,12 @@ class DomDoc:
         return cp, keepalive
 
     @classmethod
-    def parse(cls, data: bytes | bytearray | memoryview,
+    def parse(cls, data: bytes | bytearray | str | memoryview,
               policy=None) -> 'DomDoc':
         """Parse BVNR bytes into a DOM tree.
+
+        ``str`` is encoded UTF-8, as :func:`bovnar.loads` does. A wrong type
+        raises TypeError.
 
         With a :class:`~bovnar.UnitPolicy`, the same rules the streaming reader
         applies: a validation failure raises, and a value the policy converted
@@ -447,8 +469,7 @@ class DomDoc:
         ``Reader.set_unit_policy`` -- so a mistake in the policy is never
         mistaken for a fault in the document.
         """
-        if isinstance(data, memoryview):
-            data = bytes(data)
+        data = _parse_data(data, who="DomDoc.parse")
         raw  = (ctypes.c_uint8 * len(data)).from_buffer_copy(data)
         cp, _keep = cls._c_policy(policy)
         if cp is None:
